@@ -1,0 +1,8 @@
+# Ignore uploaded files & runtime metadata in centralized storage
+storage/*
+!storage/.gitkeep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LAN FileServer — Centralized File Storage</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+            <path d="M4 7h12l-3-3m7 13H8l3 3" stroke="#4f6ef7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="19" cy="7" r="2.2" fill="#f59e0b"/>
+            <circle cx="5" cy="17" r="2.2" fill="#10b981"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-primary">LAN</span><span class="brand-accent">FileServer</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="dashboard" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+
+        <button class="nav-item" data-view="files" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+          </svg>
+          <span>All Files</span>
+        </button>
+
+        <button class="nav-item" data-view="upload" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>
+          </svg>
+          <span>Upload (PUT)</span>
+        </button>
+
+        <button class="nav-item" data-view="activity" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 6h16M4 12h16M4 18h10"/>
+          </svg>
+          <span>Activity Log</span>
+        </button>
+
+        <button class="nav-item" data-view="network" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="3" width="20" height="7" rx="1.5"/>
+            <rect x="2" y="14" width="20" height="7" rx="1.5"/>
+            <circle cx="6" cy="6.5" r="1" fill="currentColor"/>
+            <circle cx="6" cy="17.5" r="1" fill="currentColor"/>
+          </svg>
+          <span>Server Info</span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-wrapper">
+      <!-- Top White Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="quickUploadBtn" class="quick-action-btn" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4f6ef7" stroke-width="2.2">
+              <path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/>
+            </svg>
+            <span>Quick Upload (PUT)</span>
+          </button>
+          <input type="file" id="globalFileInput" multiple hidden />
+        </div>
+
+        <div class="topbar-right">
+          <span class="status-badge" id="connectionBadge">
+            <span class="status-dot"></span>
+            <span id="connectionText">Online</span>
+          </span>
+          <div class="client-identity">
+            <span class="client-greeting">Client IP,</span>
+            <strong class="mono" id="headerClientIp">Detecting...</strong>
+          </div>
+          <div class="client-avatar" id="clientAvatar" title="Connected Client">C</div>
+        </div>
+      </header>
+
+      <!-- Global Upload Progress Bar (appears during PUT transfers) -->
+      <div id="uploadBanner" class="upload-banner hidden">
+        <div class="upload-banner-meta">
+          <span id="uploadBannerText" class="mono">PUT Uploading...</span>
+          <span id="uploadBannerPct" class="mono">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="uploadBannerBar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <!-- Page Content -->
+      <main class="content">
+        <!-- VIEW 1: DASHBOARD -->
+        <section id="view-dashboard" class="view">
+          <h2 class="section-title">File Server Overview</h2>
+
+          <div class="overview-grid">
+            <!-- Card 1: Centralized Storage -->
+            <div class="card summary-card">
+              <div class="summary-top">
+                <div>
+                  <h3 class="card-title">Centralized Storage</h3>
+                  <p class="card-id mono" id="cardServerIp">Server: Detecting...</p>
+                </div>
+                <span class="card-tag tag-blue">SERVER</span>
+              </div>
+              <p class="card-desc">All files stored on the Linux server and shared across the Ethernet LAN.</p>
+              <div class="summary-footer">
+                <div class="summary-stats">
+                  <span class="stat-item"><strong id="statFileCount">0</strong> Files</span>
+                  <span class="stat-item"><strong id="statTotalSize">0 B</strong> Used</span>
+                </div>
+                <button class="btn-primary" data-goto="files" type="button">VIEW</button>
+              </div>
+            </div>
+
+            <!-- Card 2: Send / Push File (PUT) -->
+            <div class="card summary-card">
+              <div class="summary-top">
+                <div>
+                  <h3 class="card-title">Send File to Server</h3>
+                  <p class="card-id mono">HTTP PUT /api/files/&lt;name&gt;</p>
+                </div>
+                <span class="card-tag tag-amber">PUT</span>
+              </div>
+              <p class="card-desc">Push files from this client laptop into centralized server storage.</p>
+              <div class="summary-footer">
+                <div class="summary-stats">
+                  <span class="stat-item"><strong id="statPutCount">0</strong> Uploads</span>
+                  <span class="stat-item">Client <strong class="mono" id="statClientIpShort">—</strong></span>
+                </div>
+                <button class="btn-primary" id="cardUploadBtn" type="button">UPLOAD</button>
+              </div>
+            </div>
+
+            <!-- Card 3: Receive / Activity (GET) -->
+            <div class="card summary-card">
+              <div class="summary-top">
+                <div>
+                  <h3 class="card-title">LAN Transfer Activity</h3>
+                  <p class="card-id mono" id="cardServerHost">Host: Detecting...</p>
+                </div>
+                <span class="card-tag tag-green">GET / PUT</span>
+              </div>
+              <p class="card-desc">Live log of GET, PUT, and DELETE requests across all connected laptops.</p>
+              <div class="summary-footer">
+                <div class="summary-stats">
+                  <span class="stat-item"><strong id="statLogCount">0</strong> Events</span>
+                  <span class="stat-item"><strong id="statGetCount">0</strong> Downloads</span>
+                </div>
+                <button class="btn-primary" data-goto="activity" type="button">VIEW</button>
+              </div>
+            </div>
+          </div>
+
+          <h2 class="section-title">Activity</h2>
+
+          <div class="activity-grid">
+            <!-- Left: Recent Uploads -->
+            <div class="card panel-card">
+              <div class="panel-header">
+                <div class="panel-title-wrap">
+                  <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M12 15V3m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+                  </svg>
+                  <h3>Recent Uploads</h3>
+                </div>
+                <button class="link-btn" data-goto="files" type="button">View all files</button>
+              </div>
+              <div id="recentUploadsList" class="item-list">
+                <div class="empty-state">Loading files from server...</div>
+              </div>
+            </div>
+
+            <!-- Right: Recent Activity -->
+            <div class="card panel-card">
+              <div class="panel-header">
+                <div class="panel-title-wrap">
+                  <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="4" width="18" height="14" rx="2"/>
+                    <path d="M8 21h8M12 18v3M7 11l3-3 3 3 4-4"/>
+                  </svg>
+                  <h3>Recent Activity</h3>
+                </div>
+                <button class="link-btn" data-goto="activity" type="button">View all records</button>
+              </div>
+              <div id="recentActivityList" class="item-list">
+                <div class="empty-state">Waiting for network activity...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: ALL FILES -->
+        <section id="view-files" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 class="section-title no-margin">All Files in Centralized Storage</h2>
+              <p class="view-sub">Download files via HTTP <code>GET</code> or remove them via <code>DELETE</code>.</p>
+            </div>
+            <div class="view-controls">
+              <input type="search" id="fileSearchInput" class="search-input" placeholder="Search filename or IP..." />
+              <button class="btn-secondary" id="refreshFilesBtn" type="button">↻ Refresh</button>
+              <button class="btn-primary" id="filesUploadBtn" type="button">+ Upload (PUT)</button>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Filename</th>
+                    <th>Size</th>
+                    <th>Uploaded By (IP)</th>
+                    <th>Modified</th>
+                    <th class="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="allFilesBody">
+                  <tr><td colspan="5" class="empty-state">Loading...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: UPLOAD (PUT) -->
+        <section id="view-upload" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 class="section-title no-margin">Upload Files to Server (HTTP PUT)</h2>
+              <p class="view-sub">Files uploaded here are saved on the server laptop and immediately accessible to all clients.</p>
+            </div>
+          </div>
+
+          <div class="card upload-card">
+            <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Upload files">
+              <div class="drop-icon">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#4f6ef7" stroke-width="2">
+                  <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+                </svg>
+              </div>
+              <p class="drop-title">Drag &amp; drop files here, or <span class="drop-link">browse from your laptop</span></p>
+              <p class="drop-sub">Transfers directly over Ethernet using <code>PUT /api/files/&lt;filename&gt;</code></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: ACTIVITY LOG -->
+        <section id="view-activity" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 class="section-title no-margin">HTTP Communication Log</h2>
+              <p class="view-sub">Live record of every <code>GET</code>, <code>PUT</code>, and <code>DELETE</code> request received by the server.</p>
+            </div>
+            <button class="btn-secondary" id="refreshLogsBtn" type="button">↻ Refresh</button>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Client IP</th>
+                    <th>Method</th>
+                    <th>Endpoint</th>
+                    <th>Status</th>
+                    <th class="text-right">Size / Latency</th>
+                  </tr>
+                </thead>
+                <tbody id="allLogsBody">
+                  <tr><td colspan="6" class="empty-state">Waiting for requests...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: SERVER INFO -->
+        <section id="view-network" class="view hidden">
+          <div class="view-header">
+            <div>
+              <h2 class="section-title no-margin">Server &amp; Network Information</h2>
+              <p class="view-sub">Live diagnostic details for your Computer Networks presentation.</p>
+            </div>
+          </div>
+
+          <div class="info-grid">
+            <div class="card">
+              <h3 class="card-title" style="margin-bottom: 0.85rem;">Server Details</h3>
+              <dl class="info-list" id="serverInfoList">
+                <div class="info-row"><dt>Hostname</dt><dd class="mono" id="infoHostname">—</dd></div>
+                <div class="info-row"><dt>Operating System</dt><dd class="mono" id="infoOs">—</dd></div>
+                <div class="info-row"><dt>Listening Port</dt><dd class="mono" id="infoPort">—</dd></div>
+                <div class="info-row"><dt>Server IPv4 Interfaces</dt><dd class="mono" id="infoInterfaces">—</dd></div>
+                <div class="info-row"><dt>Your Client IP</dt><dd class="mono" id="infoClientIp">—</dd></div>
+              </dl>
+            </div>
+
+            <div class="card">
+              <h3 class="card-title" style="margin-bottom: 0.85rem;">HTTP File Server Endpoints</h3>
+              <dl class="info-list">
+                <div class="info-row"><dt><span class="method-pill m-put">PUT</span></dt><dd class="mono">/api/files/:filename — Upload / overwrite file</dd></div>
+                <div class="info-row"><dt><span class="method-pill m-get">GET</span></dt><dd class="mono">/api/files/:filename — Download file</dd></div>
+                <div class="info-row"><dt><span class="method-pill m-get">GET</span></dt><dd class="mono">/api/files — List all stored files</dd></div>
+                <div class="info-row"><dt><span class="method-pill m-del">DELETE</span></dt><dd class="mono">/api/files/:filename — Delete file</dd></div>
+                <div class="info-row"><dt><span class="method-pill m-get">GET</span></dt><dd class="mono">/api/logs — Live request activity log</dd></div>
+              </dl>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>LAN FileServer • Centralized Ethernet Storage</span>
+        <span class="mono">HTTP/TCP • GET / PUT / DELETE</span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
