@@ -18,10 +18,14 @@ const MAX_LOGS = 100;
 const activityLogs = [];
 const serverStartedAt = Date.now();
 
+// Connected Server-Sent Events (SSE) clients for real-time data synchronization
+const sseClients = new Map();
+let nextClientSeq = 1;
+
 // Ensure storage directory exists
 fs.mkdirSync(STORAGE_DIR, { recursive: true });
 
-// Load or initialize file metadata (tracks uploader IP & upload time)
+// Load or initialize file metadata (tracks uploader IP, version, & timestamp)
 let fileMetadata = {};
 try {
   if (fs.existsSync(META_FILE)) {
@@ -101,7 +105,6 @@ function sanitizeFilename(rawName) {
     return null;
   }
   const base = path.basename(decoded).trim();
-  // Reject empty, dotfiles, path separators, or traversal attempts
   if (
     !base ||
     base === '.' ||
@@ -123,6 +126,17 @@ function formatBytes(bytes) {
   return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+function pushSseEvent(eventName, data) {
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const [id, client] of sseClients.entries()) {
+    try {
+      client.res.write(payload);
+    } catch {
+      sseClients.delete(id);
+    }
+  }
+}
+
 function recordActivity({ clientIp, method, urlPath, status, bytes = 0, durationMs = 0, note = '' }) {
   const entry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -142,17 +156,48 @@ function recordActivity({ clientIp, method, urlPath, status, bytes = 0, duration
 
   // Colorized terminal output for live presentation visibility
   const timeStr = new Date().toLocaleTimeString('en-GB', { hour12: false });
-  const color =
-    method === 'PUT'
-      ? '\x1b[33m' // yellow
-      : method === 'DELETE'
-        ? '\x1b[31m' // red
-        : '\x1b[32m'; // green
+  const colorMap = {
+    PUT: '\x1b[33m',    // yellow
+    DELETE: '\x1b[31m', // red
+    SYNC: '\x1b[35m',   // magenta
+    ACK: '\x1b[36m',    // cyan
+    GET: '\x1b[32m',    // green
+  };
+  const color = colorMap[method] || '\x1b[32m';
   const reset = '\x1b[0m';
   const sizeInfo = bytes > 0 ? ` (${formatBytes(bytes)})` : '';
+  const noteInfo = note ? ` — ${note}` : '';
   console.log(
-    `[${timeStr}] ${clientIp.padEnd(15)} ${color}${method.padEnd(6)}${reset} ${urlPath} -> ${status}${sizeInfo} [${durationMs}ms]`
+    `[${timeStr}] ${clientIp.padEnd(15)} ${color}${method.padEnd(6)}${reset} ${urlPath} -> ${status}${sizeInfo}${noteInfo}`
   );
+
+  // Notify connected clients to refresh activity log view (without triggering sync ACK loops)
+  if (sseClients.size > 0) {
+    pushSseEvent('logs', { latestId: entry.id });
+  }
+}
+
+function broadcastSyncUpdate({ action, filename, version, initiatedBy, conflictResolved = false }) {
+  const syncId = `sync-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const clientCount = sseClients.size;
+
+  recordActivity({
+    clientIp: 'SERVER',
+    method: 'SYNC',
+    urlPath: `/api/files/${filename}`,
+    status: 200,
+    note: `Broadcast ${action}${version ? ` (v${version})` : ''} to ${clientCount} connected client${clientCount === 1 ? '' : 's'}`,
+  });
+
+  pushSseEvent('sync', {
+    syncId,
+    action,
+    filename,
+    version,
+    initiatedBy,
+    conflictResolved,
+    timestamp: new Date().toISOString(),
+  });
 }
 
 function sendJson(res, statusCode, payload) {
@@ -163,6 +208,30 @@ function sendJson(res, statusCode, payload) {
     'Cache-Control': 'no-store',
   });
   res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error('Body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
 }
 
 async function listStoredFiles() {
@@ -178,6 +247,7 @@ async function listStoredFiles() {
       files.push({
         name: entry.name,
         size: stat.size,
+        version: meta.version || 1,
         modifiedAt: stat.mtime.toISOString(),
         uploadedBy: meta.uploadedBy || 'Server (Local)',
         mimeType: getMimeType(entry.name),
@@ -191,6 +261,60 @@ async function listStoredFiles() {
   return files;
 }
 
+function handleSseEvents(req, res) {
+  const clientIp = getClientIp(req);
+  const clientId = nextClientSeq++;
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+
+  sseClients.set(clientId, { id: clientId, ip: clientIp, res });
+
+  res.write(
+    `event: connected\ndata: ${JSON.stringify({ clientId, clientIp, connectedClients: sseClients.size })}\n\n`
+  );
+
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': keepalive\n\n');
+    } catch {
+      clearInterval(keepAlive);
+      sseClients.delete(clientId);
+    }
+  }, 20000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseClients.delete(clientId);
+  });
+}
+
+async function handleSyncAck(req, res) {
+  const clientIp = getClientIp(req);
+  try {
+    const body = await readJsonBody(req);
+    const filename = typeof body.filename === 'string' ? body.filename : 'unknown';
+    const action = typeof body.action === 'string' ? body.action : 'UPDATE';
+    const version = body.version ? ` (v${body.version})` : '';
+
+    recordActivity({
+      clientIp,
+      method: 'ACK',
+      urlPath: `/api/files/${filename}`,
+      status: 200,
+      note: `Confirmed ${action} sync${version}`,
+    });
+
+    sendJson(res, 200, { ok: true });
+  } catch {
+    sendJson(res, 400, { error: 'Invalid ACK payload' });
+  }
+}
+
 async function handleApiStatus(req, res) {
   const files = await listStoredFiles();
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
@@ -200,6 +324,7 @@ async function handleApiStatus(req, res) {
     port: PORT,
     interfaces: getServerNetworkInterfaces(),
     clientIp: getClientIp(req),
+    connectedClients: sseClients.size,
     fileCount: files.length,
     totalBytes,
     uptimeSeconds: Math.floor((Date.now() - serverStartedAt) / 1000),
@@ -231,6 +356,7 @@ async function handlePutFile(req, res, rawFilename) {
   const targetPath = path.join(STORAGE_DIR, filename);
   const tempPath = path.join(STORAGE_DIR, `.tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const existed = fs.existsSync(targetPath);
+  const prevMeta = fileMetadata[filename] || null;
 
   let receivedBytes = 0;
   const writeStream = fs.createWriteStream(tempPath);
@@ -254,13 +380,26 @@ async function handlePutFile(req, res, rawFilename) {
   writeStream.on('finish', async () => {
     try {
       await fsp.rename(tempPath, targetPath);
+
+      const nextVersion = existed ? (prevMeta?.version || 1) + 1 : 1;
+      const isConflict = Boolean(existed && prevMeta?.uploadedBy && prevMeta.uploadedBy !== clientIp);
+      const nowIso = new Date().toISOString();
+
       fileMetadata[filename] = {
         uploadedBy: clientIp,
-        uploadedAt: new Date().toISOString(),
+        uploadedAt: nowIso,
+        version: nextVersion,
+        previousUploader: prevMeta?.uploadedBy || null,
       };
       saveMetadata();
 
       const status = existed ? 200 : 201;
+      const note = isConflict
+        ? `Conflict resolved (Last-Write-Wins, v${nextVersion} replaced ${prevMeta.uploadedBy})`
+        : existed
+          ? `Updated file to v${nextVersion}`
+          : 'Stored new file (v1)';
+
       recordActivity({
         clientIp,
         method: 'PUT',
@@ -268,16 +407,27 @@ async function handlePutFile(req, res, rawFilename) {
         status,
         bytes: receivedBytes,
         durationMs: Date.now() - start,
-        note: existed ? 'Overwrote existing file' : 'Stored new file',
+        note,
+      });
+
+      // Broadcast real-time update to all connected clients
+      broadcastSyncUpdate({
+        action: existed ? 'UPDATE' : 'CREATE',
+        filename,
+        version: nextVersion,
+        initiatedBy: clientIp,
+        conflictResolved: isConflict,
       });
 
       sendJson(res, status, {
         message: existed ? 'File updated' : 'File uploaded',
+        conflictResolved: isConflict,
         file: {
           name: filename,
           size: receivedBytes,
+          version: nextVersion,
           uploadedBy: clientIp,
-          modifiedAt: new Date().toISOString(),
+          modifiedAt: nowIso,
           mimeType: getMimeType(filename),
         },
       });
@@ -319,11 +469,13 @@ async function handleGetFile(req, res, rawFilename, urlObj) {
   const isPreview = urlObj.searchParams.get('preview') === '1';
   const disposition = isPreview ? 'inline' : 'attachment';
   const encodedName = encodeURIComponent(filename);
+  const version = fileMetadata[filename]?.version || 1;
 
   res.writeHead(200, {
     'Content-Type': getMimeType(filename),
     'Content-Length': stat.size,
     'Content-Disposition': `${disposition}; filename="${filename.replace(/"/g, '')}"; filename*=UTF-8''${encodedName}`,
+    'X-File-Version': String(version),
     'Cache-Control': 'no-store',
   });
 
@@ -343,7 +495,7 @@ async function handleGetFile(req, res, rawFilename, urlObj) {
       status: 200,
       bytes: stat.size,
       durationMs: Date.now() - start,
-      note: isPreview ? 'Previewed file' : 'Downloaded file',
+      note: isPreview ? `Previewed file (v${version})` : `Downloaded file (v${version})`,
     });
   });
 
@@ -362,6 +514,7 @@ async function handleDeleteFile(req, res, rawFilename) {
   const targetPath = path.join(STORAGE_DIR, filename);
   try {
     const stat = await fsp.stat(targetPath);
+    const prevVersion = fileMetadata[filename]?.version || 1;
     await fsp.unlink(targetPath);
     delete fileMetadata[filename];
     saveMetadata();
@@ -373,7 +526,15 @@ async function handleDeleteFile(req, res, rawFilename) {
       status: 200,
       bytes: stat.size,
       durationMs: Date.now() - start,
-      note: 'Deleted file',
+      note: `Deleted file (was v${prevVersion})`,
+    });
+
+    // Broadcast deletion to all connected clients
+    broadcastSyncUpdate({
+      action: 'DELETE',
+      filename,
+      version: prevVersion,
+      initiatedBy: clientIp,
     });
 
     sendJson(res, 200, { message: 'File deleted', name: filename });
@@ -394,7 +555,6 @@ async function serveStatic(req, res, pathname) {
   const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const fullPath = path.resolve(PUBLIC_DIR, relPath);
 
-  // Prevent directory traversal outside PUBLIC_DIR
   if (!fullPath.startsWith(PUBLIC_DIR)) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
     return res.end('Forbidden');
@@ -434,7 +594,15 @@ const server = http.createServer(async (req, res) => {
     const pathname = urlObj.pathname;
     const method = req.method.toUpperCase();
 
-    // API Routes
+    // Real-time Sync & API Routes
+    if (pathname === '/api/events' && method === 'GET') {
+      return handleSseEvents(req, res);
+    }
+
+    if (pathname === '/api/sync/ack' && method === 'POST') {
+      return await handleSyncAck(req, res);
+    }
+
     if (pathname === '/api/status' && method === 'GET') {
       return await handleApiStatus(req, res);
     }
@@ -476,6 +644,7 @@ server.listen(PORT, HOST, () => {
   console.log(`  Host OS   : ${os.type()} ${os.release()} (${os.hostname()})`);
   console.log(`  Storage   : ${STORAGE_DIR}`);
   console.log(`  Listening : http://${HOST}:${PORT}`);
+  console.log('  Sync Mode : Real-time SSE Broadcast + Client ACK');
   console.log('-------------------------------------------------------');
   console.log('  Access URLs for Client Laptops:');
   console.log(`    • Localhost : http://127.0.0.1:${PORT}`);
@@ -487,5 +656,5 @@ server.listen(PORT, HOST, () => {
     console.log('    • (No external IPv4 detected yet — plug in Ethernet & set static IP)');
   }
   console.log('=======================================================\n');
-  console.log('Waiting for HTTP requests (GET / PUT / DELETE)...\n');
+  console.log('Waiting for HTTP requests (GET / PUT / DELETE / SYNC / ACK)...\n');
 });

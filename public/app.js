@@ -43,13 +43,16 @@ const els = {
   infoPort: document.getElementById('infoPort'),
   infoInterfaces: document.getElementById('infoInterfaces'),
   infoClientIp: document.getElementById('infoClientIp'),
+  infoConnectedClients: document.getElementById('infoConnectedClients'),
 
   toastContainer: document.getElementById('toastContainer'),
 };
 
 let allFiles = [];
 let allLogs = [];
+let currentClientIp = '';
 let isUploading = false;
+let logRefreshTimer = null;
 
 function formatBytes(bytes) {
   if (!bytes || bytes === 0) return '0 B';
@@ -111,11 +114,26 @@ function switchView(viewName) {
 
 function describeActivity(log) {
   const filename = log.path.startsWith('/api/files/') ? log.path.slice('/api/files/'.length) : log.path;
+  if (log.method === 'SYNC') {
+    return {
+      cls: 'act-sync',
+      symbol: '⇄',
+      html: `<strong>Server</strong> ${escapeHtml(log.note || `broadcasted update for ${filename}`)}`,
+    };
+  }
+  if (log.method === 'ACK') {
+    return {
+      cls: 'act-ack',
+      symbol: '✓',
+      html: `<strong>${escapeHtml(log.clientIp)}</strong> ${escapeHtml(log.note || 'confirmed sync')} for <strong>${escapeHtml(filename)}</strong>`,
+    };
+  }
   if (log.method === 'PUT') {
+    const extra = log.note ? ` — ${escapeHtml(log.note)}` : '';
     return {
       cls: 'act-put',
       symbol: '↑',
-      html: `<strong>${escapeHtml(log.clientIp)}</strong> uploaded <strong>${escapeHtml(filename)}</strong> via PUT (${formatBytes(log.bytes)})`,
+      html: `<strong>${escapeHtml(log.clientIp)}</strong> uploaded <strong>${escapeHtml(filename)}</strong> via PUT (${formatBytes(log.bytes)})${extra}`,
     };
   }
   if (log.method === 'DELETE') {
@@ -150,12 +168,13 @@ function renderDashboardLists() {
       .map((file) => {
         const ext = getFileExtMeta(file.name);
         const enc = encodeURIComponent(file.name);
+        const ver = file.version || 1;
         return `
           <div class="upload-row">
             <div class="upload-left">
               <div class="file-ext-badge ${ext.cls}">${escapeHtml(ext.label)}</div>
               <div class="upload-info">
-                <a class="upload-name" href="/api/files/${enc}" download="${escapeHtml(file.name)}">${escapeHtml(file.name)}</a>
+                <a class="upload-name" href="/api/files/${enc}" download="${escapeHtml(file.name)}">${escapeHtml(file.name)}<span class="version-pill">v${ver}</span></a>
                 <div class="upload-meta">${escapeHtml(file.uploadedBy)} • ${formatBytes(file.size)}</div>
               </div>
             </div>
@@ -172,8 +191,8 @@ function renderDashboardLists() {
       .join('');
   }
 
-  // Recent Activity (up to 10)
-  const recentLogs = allLogs.slice(0, 10);
+  // Recent Activity (up to 12)
+  const recentLogs = allLogs.slice(0, 12);
   if (recentLogs.length === 0) {
     els.recentActivityList.innerHTML = '<div class="empty-state">Waiting for client requests...</div>';
   } else {
@@ -211,10 +230,11 @@ function renderAllFilesTable() {
   els.allFilesBody.innerHTML = filtered
     .map((file) => {
       const enc = encodeURIComponent(file.name);
+      const ver = file.version || 1;
       return `
         <tr>
           <td>
-            <a class="upload-name" href="/api/files/${enc}" download="${escapeHtml(file.name)}">${escapeHtml(file.name)}</a>
+            <a class="upload-name" href="/api/files/${enc}" download="${escapeHtml(file.name)}">${escapeHtml(file.name)}<span class="version-pill">v${ver}</span></a>
           </td>
           <td class="mono">${formatBytes(file.size)}</td>
           <td><span class="ip-chip">${escapeHtml(file.uploadedBy)}</span></td>
@@ -238,8 +258,14 @@ function renderAllLogsTable() {
 
   els.allLogsBody.innerHTML = allLogs
     .map((log) => {
-      const methodCls =
-        log.method === 'PUT' ? 'm-put' : log.method === 'DELETE' ? 'm-del' : 'm-get';
+      const methodClsMap = {
+        PUT: 'm-put',
+        DELETE: 'm-del',
+        SYNC: 'm-sync',
+        ACK: 'm-ack',
+        GET: 'm-get',
+      };
+      const methodCls = methodClsMap[log.method] || 'm-get';
       return `
         <tr>
           <td class="mono">${formatClock(log.timestamp)}</td>
@@ -269,9 +295,8 @@ async function fetchAllData() {
     const logsData = await logsRes.json();
 
     els.connectionBadge.classList.remove('offline');
-    els.connectionText.textContent = 'Online';
+    els.connectionText.textContent = 'Online (Synced)';
 
-    // Determine best display Server IP
     const isLocal =
       window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
     const ifaces = status.interfaces || [];
@@ -283,6 +308,7 @@ async function fetchAllData() {
         ? `${best.address}:${status.port}`
         : window.location.host;
 
+    currentClientIp = status.clientIp;
     els.headerClientIp.textContent = status.clientIp;
     const lastOctet = status.clientIp.split('.').pop() || 'C';
     els.clientAvatar.textContent = lastOctet.slice(0, 3);
@@ -302,11 +328,13 @@ async function fetchAllData() {
     ).length;
     els.statLogCount.textContent = allLogs.length;
 
-    // Server info view
     els.infoHostname.textContent = status.hostname;
     els.infoOs.textContent = status.platform;
     els.infoPort.textContent = status.port;
     els.infoClientIp.textContent = status.clientIp;
+    if (els.infoConnectedClients) {
+      els.infoConnectedClients.textContent = String(status.connectedClients || 0);
+    }
     els.infoInterfaces.textContent =
       ifaces.length > 0
         ? ifaces.map((i) => `${i.interface}: ${i.address}`).join(', ')
@@ -319,6 +347,83 @@ async function fetchAllData() {
     els.connectionBadge.classList.add('offline');
     els.connectionText.textContent = 'Offline';
   }
+}
+
+async function fetchLogsOnly() {
+  try {
+    const res = await fetch('/api/logs', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    allLogs = data.logs || [];
+    els.statLogCount.textContent = allLogs.length;
+    els.statPutCount.textContent = allLogs.filter((l) => l.method === 'PUT').length;
+    els.statGetCount.textContent = allLogs.filter(
+      (l) => l.method === 'GET' && l.path.startsWith('/api/files/')
+    ).length;
+    renderDashboardLists();
+    renderAllLogsTable();
+  } catch {
+    // Ignore transient log refresh failure
+  }
+}
+
+async function sendSyncAck(syncEvent) {
+  try {
+    await fetch('/api/sync/ack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        syncId: syncEvent.syncId,
+        filename: syncEvent.filename,
+        action: syncEvent.action,
+        version: syncEvent.version,
+      }),
+    });
+  } catch {
+    // Ignore ACK failure if server disconnected
+  }
+}
+
+function connectSyncStream() {
+  if (typeof EventSource === 'undefined') return;
+  const es = new EventSource('/api/events');
+
+  es.addEventListener('connected', () => {
+    els.connectionBadge.classList.remove('offline');
+    els.connectionText.textContent = 'Online (Synced)';
+    fetchAllData();
+  });
+
+  // Real-time broadcasted data change from server
+  es.addEventListener('sync', async (e) => {
+    try {
+      const payload = JSON.parse(e.data);
+      await fetchAllData();
+      await sendSyncAck(payload);
+
+      if (payload.initiatedBy && payload.initiatedBy !== currentClientIp) {
+        const verText = payload.version ? ` (v${payload.version})` : '';
+        const conflictNote = payload.conflictResolved ? ' [Conflict Resolved]' : '';
+        showToast(
+          `Synced ${payload.action}: "${payload.filename}"${verText} from ${payload.initiatedBy}${conflictNote}`,
+          'info'
+        );
+      }
+    } catch {
+      await fetchAllData();
+    }
+  });
+
+  // Debounced log refresh so ACK & GET entries show up live
+  es.addEventListener('logs', () => {
+    clearTimeout(logRefreshTimer);
+    logRefreshTimer = setTimeout(fetchLogsOnly, 250);
+  });
+
+  es.onerror = () => {
+    els.connectionBadge.classList.add('offline');
+    els.connectionText.textContent = 'Reconnecting...';
+  };
 }
 
 function uploadFilePut(file) {
@@ -343,7 +448,11 @@ function uploadFilePut(file) {
       if (xhr.status >= 200 && xhr.status < 300) {
         els.uploadBannerPct.textContent = '100%';
         els.uploadBannerBar.style.width = '100%';
-        resolve();
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          resolve({});
+        }
       } else {
         reject(new Error(`Upload failed (HTTP ${xhr.status})`));
       }
@@ -362,8 +471,10 @@ async function handleUploadList(fileList) {
   isUploading = true;
   try {
     for (const file of Array.from(fileList)) {
-      await uploadFilePut(file);
-      showToast(`Uploaded "${file.name}" via PUT`, 'success');
+      const result = await uploadFilePut(file);
+      const ver = result?.file?.version ? ` (v${result.file.version})` : '';
+      const conflict = result?.conflictResolved ? ' — Conflict resolved (Last-Write-Wins)' : '';
+      showToast(`Uploaded "${file.name}"${ver}${conflict}`, 'success');
     }
   } catch (err) {
     showToast(err.message, 'error');
@@ -432,6 +543,7 @@ els.fileSearchInput.addEventListener('input', renderAllFilesTable);
 els.refreshFilesBtn.addEventListener('click', fetchAllData);
 els.refreshLogsBtn.addEventListener('click', fetchAllData);
 
-// Initial fetch & live polling
+// Initial load, real-time SSE sync stream, & lightweight fallback sync
 fetchAllData();
-setInterval(fetchAllData, 2500);
+connectSyncStream();
+setInterval(fetchAllData, 10000);

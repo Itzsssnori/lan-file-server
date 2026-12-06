@@ -65,11 +65,15 @@ On each Windows client laptop:
 
 ---
 
-## Step 3: Live Presentation Demo Flow (60 Seconds)
+## Step 3: Live Presentation Demo Flow (60–90 Seconds)
 
 1. **Show Physical & Logical Setup:** Point out the 3 laptops connected through the switch (Linux Server + 2 Windows Clients).
 2. **Verify Layer 3 Connectivity:** Run `ping 192.168.1.10` from Client 1.
-3. **Show Client Identification:** Open `http://192.168.1.10:8000` on both Windows laptops — point out **"Your Client IP"** shows `192.168.1.11` on Client 1 and `192.168.1.12` on Client 2.
-4. **Send File (`PUT`):** On Client 1, drag & drop a sample file (e.g., an image or PDF). Point out the **`PUT /api/files/... → HTTP 201`** entry appearing in both the **Live HTTP Activity Log** and the **Linux Server terminal**.
-5. **Receive File (`GET`):** Within ~2 seconds, the file automatically appears on Client 2. Click **↓ GET** (or **Preview**) on Client 2 and show the **`GET /api/files/... → HTTP 200`** log entry.
-6. **Delete File (`DELETE`):** Optionally delete a test file to demonstrate `DELETE /api/files/... → HTTP 200`.
+3. **Show Client Identification:** Open `http://192.168.1.10:8000` on both Windows laptops — point out **"Client IP"** shows `192.168.1.11` on Client 1 and `192.168.1.12` on Client 2, with **`Online (Synced)`**.
+4. **Send File (`PUT`) + Broadcast (`SYNC`) + Confirm (`ACK`):** On Client 1, upload a sample file. Point out the 3 live log entries appearing in real time:
+   - `PUT` from `192.168.1.11` (`v1`)
+   - `SYNC` broadcast from `SERVER`
+   - `ACK` confirmation from `192.168.1.12`
+5. **Receive File (`GET`):** The file appears instantly on Client 2 — click **`GET`** to download it (`HTTP 200`).
+6. **Versioning & Conflict Resolution (Optional Bonus):** Upload a file with the same filename from Client 2 to show **`v1` → `v2`** and **`Conflict resolved (Last-Write-Wins)`** in the log.
+7. **Delete File (`DELETE`):** Optionally delete a test file to demonstrate `DELETE` + `SYNC` broadcast.

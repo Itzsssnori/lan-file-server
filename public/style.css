@@ -620,6 +620,22 @@ body {
 .act-get { background: #e0e7ff; color: var(--primary); }
 .act-del { background: #ffe4e6; color: var(--red); }
 .act-conn { background: #fef3c7; color: var(--amber); }
+.act-sync { background: #f3e8ff; color: #7e22ce; }
+.act-ack { background: #ccfbf1; color: #0f766e; }
+
+.version-pill {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #4f6ef7;
+  background: #eef2ff;
+  border: 1px solid #dbe4ff;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  margin-left: 0.4rem;
+  vertical-align: middle;
+}
 
 .activity-text {
   color: #475569;
@@ -700,6 +716,8 @@ body {
 .m-put { background: #fef3c7; color: var(--amber); }
 .m-get { background: #dcfce7; color: var(--green); }
 .m-del { background: #ffe4e6; color: var(--red); }
+.m-sync { background: #f3e8ff; color: #7e22ce; }
+.m-ack { background: #ccfbf1; color: #0f766e; }
 
 .ip-chip {
   font-family: var(--mono);

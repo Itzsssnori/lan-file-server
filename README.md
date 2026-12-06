@@ -38,13 +38,33 @@ A zero-dependency, **100% offline HTTP/TCP File Server** built with **Node.js, H
 
 - **Zero External Dependencies:** Uses only built-in Node.js modules (`http`, `fs`, `path`, `os`) and offline local assets—works with **no internet connection**.
 - **True HTTP File Operations:**
-  - `PUT /api/files/:filename` — Streams uploaded files from any client directly into centralized `storage/`.
+  - `PUT /api/files/:filename` — Streams uploaded files from any client directly into centralized `storage/` with version tracking (`v1`, `v2`, ...).
   - `GET /api/files/:filename` — Streams files back to any client for download.
   - `DELETE /api/files/:filename` — Removes files from centralized storage.
-  - `GET /api/files` — Lists stored files with size, uploader IP, and timestamps.
-  - `GET /api/logs` & `GET /api/status` — Powers the live activity log and network identity header.
-- **Auto-Sync Dashboard:** When Client 1 uploads a file, it automatically appears on Client 2 within ~2.5 seconds.
-- **Live Communication Logs:** Displays Client IP, HTTP method (`PUT` / `GET` / `DELETE`), status code (`201`, `200`), payload size, and latency in both the web UI and the Linux server terminal.
+  - `GET /api/files` — Lists stored files with version, size, uploader IP, and timestamps.
+- **Real-Time Data Synchronization (SSE + Client ACK):**
+  - `GET /api/events` — Persistent **Server-Sent Events (SSE)** stream that broadcasts `CREATE`, `UPDATE`, and `DELETE` events instantly to all connected clients.
+  - `POST /api/sync/ack` — Clients automatically send an acknowledgment (`ACK`) back to the server after applying each broadcasted update.
+  - **Version Control & Conflict Resolution:** Every overwrite increments the file version (`v1` → `v2`); when two different clients modify the same filename, the server resolves it via **Last-Write-Wins** (timestamp + version) and logs the conflict resolution.
+  - **Error Handling & Auto-Recovery:** Detects disconnects (`Reconnecting...` / `Offline`) and automatically resyncs state once connectivity returns.
+- **Live Communication Logs:** Displays Client IP, method (`PUT`, `GET`, `DELETE`, `SYNC`, `ACK`), status code, payload size, and notes in both the web UI and the Linux server terminal.
+
+---
+
+## How Data Synchronization Works in This System
+
+| Synchronization Stage | How Our LAN File Server Implements It |
+| :--- | :--- |
+| **1. Change Initiation** | A client uploads (`PUT`), updates (`PUT`), or deletes (`DELETE`) a file from the web dashboard. |
+| **2. Client Notifies Server** | The browser sends an HTTP `PUT` or `DELETE` request with file data and metadata to `192.168.1.10:8000`. |
+| **3. Server Processes Changes** | The Linux server atomically writes the file to `storage/`, updates `.metadata.json`, and increments the version (`v1`, `v2`, ...). |
+| **4. Broadcasting Updates** | The server immediately pushes a `SYNC` event over **Server-Sent Events (`GET /api/events`)** to all connected clients. |
+| **5. Clients Receive Updates** | Connected clients receive the broadcast in real time and refresh their file list immediately without manual reload. |
+| **6. Conflict Resolution** | If two different clients upload the same filename, the server resolves it using **Last-Write-Wins** (latest timestamp + incremented version) and logs the conflict resolution. |
+| **7. Acknowledgment (ACK)** | After applying the update, each client sends **`POST /api/sync/ack`** back to the server, logged as `ACK` in the Activity Log. |
+| **8. Continuous Monitoring** | Persistent SSE connections continuously monitor for server-side changes in real time. |
+| **9. Version Control** | Each stored file displays a live version badge (`v1`, `v2`, `v3`...) and includes `X-File-Version` headers on download. |
+| **10. Error Handling** | Atomic temporary-file writes prevent corruption; the UI shows `Reconnecting...` / `Offline` on link loss and auto-resyncs on reconnect. |
 
 ---
 
@@ -145,17 +165,18 @@ Keep this terminal visible during the presentation so evaluators can see live in
   - Client 2 shows **`192.168.1.12`**
 - Show the **Linux Server terminal** logging both `GET /` connections in real time.
 
-### 4. Demonstrate File Send / Upload (`PUT`) (~30 sec)
-- On **Client 1**, click **`Quick Upload (PUT)`** and upload a sample file (e.g., an image or PDF).
-- Highlight:
-  - The **`PUT /api/files/<filename> → HTTP 201 Created`** log on the Linux server terminal and in the web dashboard's **Recent Activity**.
-  - The file physically saved inside the server's `storage/` folder.
+### 4. Demonstrate File Send (`PUT`), Broadcast (`SYNC`), and Confirmation (`ACK`) (~30 sec)
+- On **Client 1**, click **`Quick Upload (PUT)`** and upload a sample file (e.g., `notes.txt` or an image).
+- Highlight the full real-time synchronization chain on the Linux server terminal & **Recent Activity**:
+  1. **`PUT /api/files/notes.txt → 201`** (Client 1 notifies server; stored as **`v1`**)
+  2. **`SYNC Broadcast CREATE (v1)`** (Server broadcasts update to all connected clients via SSE)
+  3. **`ACK Confirmed CREATE sync (v1)`** (Client 2 acknowledges it received and applied the update)
 
-### 5. Demonstrate File Receive / Download (`GET`) & Delete (`DELETE`) (~30 sec)
-- Switch attention to **Client 2 (`192.168.1.12`)** — the uploaded file appears automatically under **Recent Uploads**.
-- Click the filename (or **`GET`**) to download it to Client 2.
-- Point out **`GET /api/files/<filename> → HTTP 200 OK`** in the live log.
-- *(Optional)* Click **Delete** to demonstrate **`DELETE /api/files/<filename> → HTTP 200 OK`**.
+### 5. Demonstrate File Receive (`GET`), Versioning & Conflict Resolution (`v2`) (~40 sec)
+- On **Client 2 (`192.168.1.12`)**, point out that `notes.txt (v1)` appeared **instantly** via SSE sync—click it (or **`GET`**) to download (`GET /api/files/notes.txt → 200 OK`).
+- *(Bonus for Data Sync rubric)* Have **Client 2** upload a file with the **same filename** (`notes.txt`):
+  - Show the version increment to **`v2`** and the **`Conflict resolved (Last-Write-Wins)`** entry in the live log, followed by `SYNC` broadcast and Client 1's `ACK`!
+- *(Optional)* Click **Delete** to demonstrate **`DELETE /api/files/notes.txt → 200 OK`** + `SYNC` broadcast.
 
 ---
 

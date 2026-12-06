@@ -151,12 +151,12 @@
             <div class="card summary-card">
               <div class="summary-top">
                 <div>
-                  <h3 class="card-title">LAN Transfer Activity</h3>
+                  <h3 class="card-title">Real-Time Sync &amp; Activity</h3>
                   <p class="card-id mono" id="cardServerHost">Host: Detecting...</p>
                 </div>
-                <span class="card-tag tag-green">GET / PUT</span>
+                <span class="card-tag tag-green">SYNC / ACK</span>
               </div>
-              <p class="card-desc">Live log of GET, PUT, and DELETE requests across all connected laptops.</p>
+              <p class="card-desc">Live SSE broadcast updates, client ACKs, and GET/PUT/DELETE logs.</p>
               <div class="summary-footer">
                 <div class="summary-stats">
                   <span class="stat-item"><strong id="statLogCount">0</strong> Events</span>
@@ -310,17 +310,18 @@
                 <div class="info-row"><dt>Listening Port</dt><dd class="mono" id="infoPort">—</dd></div>
                 <div class="info-row"><dt>Server IPv4 Interfaces</dt><dd class="mono" id="infoInterfaces">—</dd></div>
                 <div class="info-row"><dt>Your Client IP</dt><dd class="mono" id="infoClientIp">—</dd></div>
+                <div class="info-row"><dt>Active Sync Clients (SSE)</dt><dd class="mono" id="infoConnectedClients">0</dd></div>
               </dl>
             </div>
 
             <div class="card">
-              <h3 class="card-title" style="margin-bottom: 0.85rem;">HTTP File Server Endpoints</h3>
+              <h3 class="card-title" style="margin-bottom: 0.85rem;">HTTP File Server &amp; Sync Endpoints</h3>
               <dl class="info-list">
-                <div class="info-row"><dt><span class="method-pill m-put">PUT</span></dt><dd class="mono">/api/files/:filename — Upload / overwrite file</dd></div>
+                <div class="info-row"><dt><span class="method-pill m-put">PUT</span></dt><dd class="mono">/api/files/:filename — Upload / update (versioned)</dd></div>
                 <div class="info-row"><dt><span class="method-pill m-get">GET</span></dt><dd class="mono">/api/files/:filename — Download file</dd></div>
-                <div class="info-row"><dt><span class="method-pill m-get">GET</span></dt><dd class="mono">/api/files — List all stored files</dd></div>
                 <div class="info-row"><dt><span class="method-pill m-del">DELETE</span></dt><dd class="mono">/api/files/:filename — Delete file</dd></div>
-                <div class="info-row"><dt><span class="method-pill m-get">GET</span></dt><dd class="mono">/api/logs — Live request activity log</dd></div>
+                <div class="info-row"><dt><span class="method-pill m-sync">SYNC</span></dt><dd class="mono">GET /api/events — Real-time SSE broadcast stream</dd></div>
+                <div class="info-row"><dt><span class="method-pill m-ack">ACK</span></dt><dd class="mono">POST /api/sync/ack — Client sync confirmation</dd></div>
               </dl>
             </div>
           </div>
