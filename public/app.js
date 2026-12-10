@@ -547,3 +547,165 @@ els.refreshLogsBtn.addEventListener('click', fetchAllData);
 fetchAllData();
 connectSyncStream();
 setInterval(fetchAllData, 10000);
+
+/* =====================================================================
+   Interactive "How to Use" Guided Tour
+   ===================================================================== */
+const TOUR_STORAGE_KEY = 'lanFileServer_tourDone_v1';
+
+const tourSteps = [
+  {
+    selector: '.topbar-right',
+    title: '1. Your Client IP & Live Sync Status',
+    body: 'This badge shows your laptop’s unique LAN IP address and confirms you are connected to the centralized File Server with real-time synchronization.',
+  },
+  {
+    selector: '#quickUploadBtn',
+    title: '2. Send / Upload a File (HTTP PUT)',
+    body: 'Click <code>Quick Upload (PUT)</code> anytime to send a file from this laptop to the central server. All other connected laptops will receive the update automatically.',
+  },
+  {
+    selector: '.overview-grid',
+    title: '3. Server Overview & Quick Navigation',
+    body: 'Check the Server IP, total files stored, and transfer counts here. Click <code>VIEW</code> or <code>UPLOAD</code> to jump straight to All Files, Upload, or the full Activity Log.',
+  },
+  {
+    selector: '#panelUploads',
+    title: '4. Receive / Download Files (HTTP GET)',
+    body: 'Uploaded files appear here with their uploader IP and version badge (<code>v1</code>, <code>v2</code>). Click a filename or <code>GET</code> to download it, or <code>Delete</code> to remove it.',
+  },
+  {
+    selector: '#panelActivity',
+    title: '5. Live Sync & Activity Log (SYNC / ACK)',
+    body: 'Watch every <code>PUT</code>, <code>GET</code>, <code>DELETE</code>, server <code>SYNC</code> broadcast, and client <code>ACK</code> confirmation happen in real time across the switch!',
+  },
+];
+
+const tourEls = {
+  startBtn: document.getElementById('startTourBtn'),
+  overlay: document.getElementById('tourOverlay'),
+  spotlight: document.getElementById('tourSpotlight'),
+  card: document.getElementById('tourCard'),
+  stepBadge: document.getElementById('tourStepBadge'),
+  title: document.getElementById('tourTitle'),
+  body: document.getElementById('tourBody'),
+  skipBtn: document.getElementById('tourSkipBtn'),
+  prevBtn: document.getElementById('tourPrevBtn'),
+  nextBtn: document.getElementById('tourNextBtn'),
+};
+
+let tourActive = false;
+let tourIndex = 0;
+
+function positionTourStep() {
+  if (!tourActive) return;
+  const step = tourSteps[tourIndex];
+  const target = document.querySelector(step.selector);
+  if (!target) return;
+
+  const rect = target.getBoundingClientRect();
+  const pad = 6;
+
+  tourEls.spotlight.style.top = `${Math.max(4, rect.top - pad)}px`;
+  tourEls.spotlight.style.left = `${Math.max(4, rect.left - pad)}px`;
+  tourEls.spotlight.style.width = `${rect.width + pad * 2}px`;
+  tourEls.spotlight.style.height = `${rect.height + pad * 2}px`;
+
+  // Measure card after content update
+  const cardWidth = tourEls.card.offsetWidth || 340;
+  const cardHeight = tourEls.card.offsetHeight || 190;
+  const margin = 14;
+
+  // Prefer placing below target; if not enough room, place above; clamp horizontally
+  let top = rect.bottom + margin;
+  if (top + cardHeight > window.innerHeight - 12) {
+    top = rect.top - cardHeight - margin;
+  }
+  if (top < 12) {
+    top = Math.max(12, (window.innerHeight - cardHeight) / 2);
+  }
+
+  let left = rect.left;
+  if (left + cardWidth > window.innerWidth - 12) {
+    left = window.innerWidth - cardWidth - 12;
+  }
+  if (left < 12) left = 12;
+
+  tourEls.card.style.top = `${top}px`;
+  tourEls.card.style.left = `${left}px`;
+}
+
+function renderTourStep() {
+  const step = tourSteps[tourIndex];
+  tourEls.stepBadge.textContent = `Step ${tourIndex + 1} of ${tourSteps.length}`;
+  tourEls.title.textContent = step.title;
+  tourEls.body.innerHTML = step.body;
+  tourEls.prevBtn.style.visibility = tourIndex === 0 ? 'hidden' : 'visible';
+  tourEls.nextBtn.textContent = tourIndex === tourSteps.length - 1 ? 'Done ✓' : 'Next →';
+
+  const target = document.querySelector(step.selector);
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  requestAnimationFrame(positionTourStep);
+  setTimeout(positionTourStep, 260);
+}
+
+function startTour() {
+  switchView('dashboard');
+  tourActive = true;
+  tourIndex = 0;
+  tourEls.overlay.classList.remove('hidden');
+  renderTourStep();
+}
+
+function closeTour() {
+  tourActive = false;
+  tourEls.overlay.classList.add('hidden');
+  try {
+    localStorage.setItem(TOUR_STORAGE_KEY, '1');
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
+if (tourEls.startBtn) {
+  tourEls.startBtn.addEventListener('click', startTour);
+  tourEls.skipBtn.addEventListener('click', closeTour);
+
+  tourEls.prevBtn.addEventListener('click', () => {
+    if (tourIndex > 0) {
+      tourIndex -= 1;
+      renderTourStep();
+    }
+  });
+
+  tourEls.nextBtn.addEventListener('click', () => {
+    if (tourIndex < tourSteps.length - 1) {
+      tourIndex += 1;
+      renderTourStep();
+    } else {
+      closeTour();
+    }
+  });
+
+  window.addEventListener('resize', positionTourStep);
+  window.addEventListener('scroll', positionTourStep, true);
+  document.addEventListener('keydown', (e) => {
+    if (!tourActive) return;
+    if (e.key === 'Escape') closeTour();
+    if (e.key === 'ArrowRight') tourEls.nextBtn.click();
+    if (e.key === 'ArrowLeft' && tourIndex > 0) tourEls.prevBtn.click();
+  });
+
+  // Auto-launch on first visit
+  let alreadySeen = false;
+  try {
+    alreadySeen = localStorage.getItem(TOUR_STORAGE_KEY) === '1';
+  } catch {
+    alreadySeen = false;
+  }
+  if (!alreadySeen) {
+    setTimeout(startTour, 450);
+  }
+}

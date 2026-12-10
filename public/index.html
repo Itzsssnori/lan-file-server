@@ -75,6 +75,9 @@
             </svg>
             <span>Quick Upload (PUT)</span>
           </button>
+          <button id="startTourBtn" class="help-btn" type="button" title="Interactive How-To Guide">
+            <span>? How to Use</span>
+          </button>
           <input type="file" id="globalFileInput" multiple hidden />
         </div>
 
@@ -171,7 +174,7 @@
 
           <div class="activity-grid">
             <!-- Left: Recent Uploads -->
-            <div class="card panel-card">
+            <div id="panelUploads" class="card panel-card">
               <div class="panel-header">
                 <div class="panel-title-wrap">
                   <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -187,7 +190,7 @@
             </div>
 
             <!-- Right: Recent Activity -->
-            <div class="card panel-card">
+            <div id="panelActivity" class="card panel-card">
               <div class="panel-header">
                 <div class="panel-title-wrap">
                   <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -336,6 +339,23 @@
   </div>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Interactive "How to Use" Guided Tour -->
+  <div id="tourOverlay" class="tour-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+    <div id="tourSpotlight" class="tour-spotlight"></div>
+    <div id="tourCard" class="tour-card">
+      <div class="tour-card-top">
+        <span id="tourStepBadge" class="tour-step-badge">Step 1 of 5</span>
+        <button id="tourSkipBtn" class="tour-skip-btn" type="button">Skip</button>
+      </div>
+      <h3 id="tourTitle" class="tour-title">Welcome</h3>
+      <p id="tourBody" class="tour-body"></p>
+      <div class="tour-footer">
+        <button id="tourPrevBtn" class="btn-secondary" type="button">Back</button>
+        <button id="tourNextBtn" class="btn-primary" type="button">Next →</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
 </body>
